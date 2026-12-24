@@ -9,7 +9,6 @@
   Dibuat dengan Rust. Dokumen diproses di komputer Anda.
 </p>
 
-## Mulai di Windows x64
 
 Unduh `IsengPDF.exe` dari [rilis resmi](https://github.com/Kumikan/IsengPDF/releases/latest), simpan di folder tetap, lalu jalankan. Jika Anda memakai ZIP portable, ekstrak dahulu. Versi yang sedang dikembangkan di cabang ini adalah **0.2.0**. Periksa nomor versi di **Pengaturan** untuk mencocokkannya dengan [catatan perubahan](CHANGELOG.md).
 
