@@ -3,3 +3,8 @@
 /pdfium.dll
 /pdftoolkit_settings.json
 /IsengPDF_Portable/
+
+# Berkas lokal pengelola
+/*.ps1
+!/build_desktop.ps1
+/AGENTS.md

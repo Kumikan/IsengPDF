@@ -262,4 +262,91 @@ mod tests {
         assert!(red.get_pixel(50, 50).0[0] > 245);
         Ok(())
     }
+
+    #[test]
+    fn edit_round_trip() -> Result<()> {
+        use crate::pdf::{dpi::compress_to_limit, edit::*, extract::MergeSource};
+        let dir = tempfile::tempdir()?;
+        let path = |n: &str| dir.path().join(n);
+        let image = path("source.png");
+        image::RgbImage::from_pixel(400, 600, image::Rgb([240, 250, 255])).save(&image)?;
+        let cancel = AtomicBool::new(false);
+        let input = path("source.pdf");
+        make_pdf(std::slice::from_ref(&image), &input, 72, &cancel)?;
+        let sources = [MergeSource {
+            path: input.clone(),
+            pages: vec![1, 1],
+        }];
+        let opt = Options {
+            paper: 2,
+            margin: 5,
+            numbers: true,
+            mark: "DRAF (1)".into(),
+            signature: Some(image),
+            sign_page: 2,
+        };
+        let edited = path("edited.pdf");
+        save(
+            compose(&sources, &[90, 0], &opt, &cancel)?,
+            &edited,
+            &cancel,
+        )?;
+        let engine = bind_pdfium()?;
+        {
+            let pdf = engine.load_pdf_from_file(&edited, None)?;
+            assert_eq!(pdf.pages().len(), 2);
+            let first = pdf.pages().get(0)?;
+            assert!((first.width().value - 935.433).abs() < 0.1);
+            assert!(first.text()?.all().contains("DRAF (1)"));
+            let second = pdf.pages().get(1)?;
+            assert!(second.width().value < second.height().value);
+            let _ = second.render_with_config(
+                &pdfium_render::prelude::PdfRenderConfig::new().set_target_width(300),
+            )?;
+        }
+        let mut doc = lopdf::Document::load(&edited)?;
+        let photo = doc
+            .objects
+            .values_mut()
+            .filter_map(|v| v.as_stream_mut().ok())
+            .find(|s| s.dict.get(b"Width").and_then(|v| v.as_i64()).ok() == Some(400))
+            .unwrap();
+        photo.dict.remove(b"Filter");
+        photo.set_content((0..400 * 600 * 3).map(|i| (i % 251) as u8).collect());
+        let original = path("photo.pdf");
+        doc.save(&original)?;
+        let slim = path("optimized.pdf");
+        let (before, after) = crate::pdf::optimize::shrink_images(&original, &slim, 70, &cancel)?;
+        assert!(after < before);
+        let check = engine.load_pdf_from_file(&slim, None)?;
+        assert!(check.pages().get(0)?.text()?.all().contains("DRAF (1)"));
+        let mut doc = lopdf::Document::load(&edited)?;
+        protect(&mut doc, "contoh-uji")?;
+        let locked = path("locked.pdf");
+        save(doc, &locked, &cancel)?;
+        assert!(engine.load_pdf_from_file(&locked, None).is_err());
+        assert_eq!(
+            engine
+                .load_pdf_from_file(&locked, Some("contoh-uji"))?
+                .pages()
+                .len(),
+            2
+        );
+        let compressed = path("small.pdf");
+        assert!(compress_to_limit(&input, &compressed, &[1], 100, &cancel, |_, _| {})? <= 100000);
+        assert_eq!(
+            engine.load_pdf_from_file(&compressed, None)?.pages().len(),
+            1
+        );
+        let fail = path("fail.pdf");
+        assert!(compress_to_limit(&input, &fail, &[1], 0, &cancel, |_, _| {}).is_err());
+        assert!(!fail.exists());
+        let original = std::fs::read(&input)?;
+        assert!(save(lopdf::Document::load(&edited)?, &input, &cancel).is_err());
+        assert_eq!(original, std::fs::read(&input)?);
+        cancel.store(true, Ordering::Relaxed);
+        assert!(save(lopdf::Document::load(&edited)?, &fail, &cancel).is_err());
+        assert!(!fail.exists());
+        Ok(())
+    }
 }

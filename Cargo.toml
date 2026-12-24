@@ -1,13 +1,15 @@
 [package]
 name = "IsengPDF"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Offline Native Windows PDF & Office Automation Toolkit"
 
 [dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Controls_Dialogs","Win32_Graphics_Gdi","Win32_Storage_Xps","Win32_UI_Input_KeyboardAndMouse","Win32_UI_WindowsAndMessaging","Win32_System_Registry","Win32_UI_Shell"] }
+rand = "0.9"
 eframe = "0.29"
 egui = "0.29"
-lopdf = "0.34"
+lopdf = "0.38"
 pdfium-render = { version = "0.8", features = ["sync"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rfd = "0.15"

@@ -15,8 +15,22 @@ pub struct IsengPdfApp {
 
 impl IsengPdfApp {
     pub fn new(cc: &eframe::CreationContext<'_>, icon: &image::RgbaImage) -> Self {
-        let settings = load_settings();
-        crate::theme::apply(&cc.egui_ctx, settings.dark_mode);
+        let mut app = Self::with_context(&cc.egui_ctx, icon, load_settings());
+        if let Some(path) = std::env::args_os()
+            .nth(1)
+            .map(PathBuf::from)
+            .filter(|p| p.is_file() && crate::utils::files::is_pdf_file(p))
+        {
+            app.state.reader.open(path);
+        }
+        app
+    }
+    pub(crate) fn with_context(
+        ctx: &egui::Context,
+        icon: &image::RgbaImage,
+        settings: AppSettings,
+    ) -> Self {
+        crate::theme::apply(ctx, settings.dark_mode);
 
         let office_avail = detect_installed_office();
         let pdfium_available = is_pdfium_available();
@@ -37,7 +51,7 @@ impl IsengPdfApp {
         ));
 
         Self {
-            logo: cc.egui_ctx.load_texture(
+            logo: ctx.load_texture(
                 "Iseng PDF",
                 egui::ColorImage::from_rgba_unmultiplied(
                     [icon.width() as usize, icon.height() as usize],
@@ -48,6 +62,8 @@ impl IsengPdfApp {
             state: AppState {
                 active_tab: ActiveTab::Reader,
                 reader: Default::default(),
+                editor: Default::default(),
+                target_kb: 500,
                 preview: None,
                 images: Default::default(),
                 settings,
@@ -100,15 +116,39 @@ impl IsengPdfApp {
                     self.state.progress_label = detail;
                 }
                 WorkerMessage::Log(line) => {
-                    self.state.logs.push(line);
+                    if line.starts_with("[ERROR]") {
+                        self.state.logs.push(
+                            "Sebagian proses gagal. Periksa berkas masukan dan folder tujuan."
+                                .into(),
+                        );
+                    }
                 }
                 WorkerMessage::Finished { success, summary } => {
                     self.state.is_busy = false;
                     self.state.active_job = None;
                     self.state.progress_fraction = if success { 1.0 } else { 0.0 };
-                    self.state.progress_label = summary.clone();
-                    self.state.logs.push(summary.clone());
-                    self.state.last_banner = Some((success, summary));
+                    self.state.progress_label.clear();
+                    self.state.logs.push(
+                        if success {
+                            "Proses selesai."
+                        } else {
+                            "Proses gagal atau dibatalkan."
+                        }
+                        .into(),
+                    );
+                    let safe = if summary.contains(":\\")
+                        || summary.contains(r"\\")
+                        || summary.contains(":/")
+                    {
+                        if success {
+                            "Hasil tersimpan.".into()
+                        } else {
+                            "Proses gagal. Periksa berkas dan folder tujuan.".into()
+                        }
+                    } else {
+                        summary
+                    };
+                    self.state.last_banner = Some((success, safe));
                 }
             }
             ctx.request_repaint();
@@ -118,7 +158,18 @@ impl IsengPdfApp {
 
 impl eframe::App for IsengPdfApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.draw(ctx);
+    }
+}
+impl IsengPdfApp {
+    pub(crate) fn draw(&mut self, ctx: &egui::Context) {
         self.poll_worker(ctx);
+        if self.state.active_tab == ActiveTab::Reader
+            && self.state.preview.is_none()
+            && ctx.input(|i| i.key_pressed(egui::Key::F11))
+        {
+            self.state.reader.focus = !self.state.reader.focus;
+        }
 
         // Handle drag & drop global
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -159,8 +210,8 @@ impl eframe::App for IsengPdfApp {
                     for (tab, label) in [
                         (ActiveTab::Reader, "Baca PDF"),
                         (
-                            if self.state.active_tab == ActiveTab::Split {
-                                ActiveTab::Split
+                            if matches!(self.state.active_tab, ActiveTab::Split | ActiveTab::Edit) {
+                                self.state.active_tab
                             } else {
                                 ActiveTab::Extract
                             },
@@ -251,13 +302,24 @@ impl eframe::App for IsengPdfApp {
                 });
             });
 
+        if self.state.active_tab != ActiveTab::Edit {
+            self.state.editor.clear_secret();
+        }
         // Central Panel
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(&ctx.style()).inner_margin(24.0))
             .show(ctx, |ui| {
-                if matches!(self.state.active_tab, ActiveTab::Split | ActiveTab::Extract) {
+                if matches!(
+                    self.state.active_tab,
+                    ActiveTab::Split | ActiveTab::Extract | ActiveTab::Edit
+                ) {
                     ui.heading("Atur halaman");
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(
+                            &mut self.state.active_tab,
+                            ActiveTab::Edit,
+                            "Susun dan edit",
+                        );
                         if ui
                             .selectable_label(
                                 self.state.active_tab == ActiveTab::Extract,
@@ -280,12 +342,27 @@ impl eframe::App for IsengPdfApp {
                 }
                 if self.state.active_tab == ActiveTab::Reader {
                     self.state.reader.show(ui, Some(&self.logo));
+                    if let Some((tab, path, n)) = self.state.reader.action.take() {
+                        self.state.active_tab = tab;
+                        match tab {
+                            ActiveTab::Extract => {
+                                let mut f = gui::build_pdf_entry(path);
+                                f.page_range_input = n.to_string();
+                                self.state.page_files.push(f);
+                            }
+                            ActiveTab::Merge => {
+                                self.state.merge_files.insert(0, gui::build_pdf_entry(path))
+                            }
+                            _ => gui::handle_dropped_files(&mut self.state, vec![path]),
+                        }
+                    }
                     return;
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(self.state.active_tab as u8)
                     .show(ui, |ui| match self.state.active_tab {
                         ActiveTab::Reader => unreachable!(),
+                        ActiveTab::Edit => gui::edit::render(ui, &mut self.state, &self.tx),
                         ActiveTab::Images => gui::images::render(ui, &mut self.state, &self.tx),
                         ActiveTab::Extract => gui::extract::render(ui, &mut self.state, &self.tx),
                         ActiveTab::Merge => gui::merge::render(ui, &mut self.state, &self.tx),

@@ -4,6 +4,7 @@ use eframe::egui;
 
 pub fn render(ui: &mut egui::Ui, state: &mut AppState, ctx: &egui::Context) {
     ui.heading("Pengaturan");
+    ui.label(concat!("Iseng PDF Desktop v", env!("CARGO_PKG_VERSION")));
     ui.add_space(10.0);
 
     if ui
@@ -34,6 +35,21 @@ pub fn render(ui: &mut egui::Ui, state: &mut AppState, ctx: &egui::Context) {
         ui.label("(Menggunakan folder yang sama dengan file sumber)");
     }
 
+    ui.separator();
+    ui.strong("Pembaca PDF bawaan");
+    ui.label("Simpan aplikasi di lokasi tetap. Di pengaturan Windows, pilih Iseng PDF untuk .pdf.");
+    if ui.button("Jadikan Iseng PDF pembaca default").clicked() {
+        let ok = crate::desktop::register().is_ok();
+        state.last_banner = Some((
+            ok,
+            if ok {
+                "Pilih Iseng PDF di pengaturan Windows."
+            } else {
+                "Gagal mendaftarkan aplikasi di Windows."
+            }
+            .into(),
+        ));
+    }
     ui.separator();
     ui.strong("Komponen terpasang");
     ui.label("• PDF Core Engine (lopdf): Aktif");

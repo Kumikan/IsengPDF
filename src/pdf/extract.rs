@@ -23,6 +23,14 @@ pub fn inspect_pdf_page_count(path: &Path) -> Result<u32> {
 
 /// Membangun PDF baru dari daftar sumber & halaman terpilih tanpa rasterisasi.
 pub fn build_pdf_from_sources(sources: &[MergeSource], output_path: &Path) -> Result<()> {
+    let mut out_doc = assemble(sources)?;
+    let parent = output_path.parent().unwrap_or_else(|| Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    out_doc.save_to(&mut tmp)?;
+    tmp.persist_noclobber(output_path)?;
+    Ok(())
+}
+pub fn assemble(sources: &[MergeSource]) -> Result<Document> {
     let mut out_doc = Document::with_version("1.7");
     let pages_id = out_doc.new_object_id();
     let mut kids: Vec<Object> = Vec::new();
@@ -74,12 +82,7 @@ pub fn build_pdf_from_sources(sources: &[MergeSource], output_path: &Path) -> Re
     out_doc.trailer.set("Root", Object::Reference(catalog_id));
     out_doc.compress();
 
-    let parent = output_path.parent().unwrap_or_else(|| Path::new("."));
-    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
-    out_doc.save_to(&mut tmp)?;
-    tmp.persist(output_path)?;
-
-    Ok(())
+    Ok(out_doc)
 }
 
 fn clone_page_deep(
@@ -110,7 +113,8 @@ fn clone_page_deep(
 
 fn find_inherited_attr(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<Object> {
     let mut current_id = page_id;
-    while let Ok(Object::Dictionary(dict)) = doc.get_object(current_id) {
+    for _ in 0..128 {
+        let dict = doc.get_object(current_id).ok()?.as_dict().ok()?;
         if let Ok(val) = dict.get(key) {
             return Some(val.clone());
         }

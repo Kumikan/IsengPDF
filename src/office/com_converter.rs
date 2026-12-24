@@ -57,9 +57,10 @@ pub fn convert_office_to_pdf(input_path: &Path, output_pdf: &Path) -> Result<()>
         .to_string();
 
     let out_parent = output_pdf.parent().unwrap_or_else(|| Path::new("."));
-    let abs_out_dir = std::fs::canonicalize(out_parent)?;
+    let work = tempfile::tempdir_in(out_parent)?;
+    let abs_out_dir = std::fs::canonicalize(work.path())?;
     let clean_out = abs_out_dir
-        .join(output_pdf.file_name().unwrap())
+        .join("office.pdf")
         .to_string_lossy()
         .trim_start_matches(r"\\?\")
         .to_string();
@@ -78,8 +79,15 @@ pub fn convert_office_to_pdf(input_path: &Path, output_pdf: &Path) -> Result<()>
         };
 
         CoUninitialize();
-        res
+        res?;
     }
+    let mut doc = lopdf::Document::load(work.path().join("office.pdf"))?;
+    doc.trailer.remove(b"Info");
+    if let Ok(root) = doc.catalog_mut() {
+        root.remove(b"Metadata");
+    }
+    doc.prune_objects();
+    crate::pdf::edit::save(doc, output_pdf, &std::sync::atomic::AtomicBool::new(false))
 }
 
 unsafe fn create_dispatch(prog_id: &str) -> Result<IDispatch> {

@@ -94,6 +94,10 @@ where
         let target_px_w = ((width_pts / 72.0) * target_dpi as f32).round().max(1.0) as i32;
         let target_px_h = ((height_pts / 72.0) * target_dpi as f32).round().max(1.0) as i32;
 
+        anyhow::ensure!(
+            i64::from(target_px_w) * i64::from(target_px_h) <= 100_000_000,
+            "Resolusi terlalu tinggi. Kurangi DPI."
+        );
         let render_cfg = PdfRenderConfig::new()
             .set_target_width(target_px_w)
             .set_target_height(target_px_h);
@@ -207,7 +211,7 @@ pub(crate) fn save_image_pdf(
     let parent = output_path.parent().unwrap_or_else(|| Path::new("."));
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     out_doc.save_to(&mut tmp)?;
-    tmp.persist(output_path)
+    tmp.persist_noclobber(output_path)
         .context("Gagal menyimpan output PDF")?;
 
     Ok(())
@@ -265,4 +269,50 @@ fn encode_image_for_pdf(
             Ok((s.content, filter, color_space, 8))
         }
     }
+}
+
+pub fn compress_to_limit(
+    input: &Path,
+    out: &Path,
+    pages: &[u32],
+    kb: u32,
+    cancel: &AtomicBool,
+    mut report: impl FnMut(usize, usize),
+) -> Result<u64> {
+    anyhow::ensure!(!pages.is_empty(), "Tidak ada halaman.");
+    let tmp = tempfile::tempdir_in(out.parent().unwrap_or(Path::new(".")))?;
+    let levels = [
+        (200, 88),
+        (150, 80),
+        (120, 72),
+        (96, 62),
+        (72, 50),
+        (54, 40),
+        (36, 30),
+    ];
+    for (i, (dpi, q)) in levels.into_iter().enumerate() {
+        report(i + 1, levels.len());
+        let candidate = tmp.path().join("candidate.pdf");
+        rasterize_pdf_to_pdf(
+            input,
+            &candidate,
+            pages,
+            dpi,
+            RasterFormat::Jpeg,
+            q,
+            false,
+            cancel,
+            |_, _| {},
+        )?;
+        anyhow::ensure!(!cancel.load(Ordering::Relaxed), "Dibatalkan.");
+        let size = candidate.metadata()?.len();
+        if size <= u64::from(kb) * 1000 {
+            let mut file = tempfile::NamedTempFile::new_in(out.parent().unwrap_or(Path::new(".")))?;
+            std::io::copy(&mut std::fs::File::open(&candidate)?, &mut file)?;
+            file.persist_noclobber(out)?;
+            return Ok(size);
+        }
+        std::fs::remove_file(candidate)?;
+    }
+    anyhow::bail!("Batas {kb} KB belum tercapai. Coba ukuran lebih besar.")
 }

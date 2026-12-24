@@ -1,5 +1,6 @@
 pub mod convert;
 pub mod dpi;
+pub mod edit;
 pub mod extract;
 pub mod images;
 pub mod merge;
@@ -49,6 +50,7 @@ pub fn build_mixed_entry(path: PathBuf) -> Option<FileEntry> {
 
 pub fn handle_dropped_files(state: &mut AppState, paths: Vec<PathBuf>) {
     match state.active_tab {
+        ActiveTab::Edit => state.editor.add(paths),
         ActiveTab::Extract => {
             for p in paths.into_iter().filter(|p| is_pdf_file(p)) {
                 state.page_files.push(build_pdf_entry(p));

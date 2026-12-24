@@ -7,6 +7,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveTab {
     Reader,
+    Edit,
     Images,
     Extract,
     Merge,
@@ -60,7 +61,9 @@ pub enum SplitMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DpiMode {
     RasterizePdfToPdf,
+    Target,
     LosslessOptimize,
+    ImagesOnly,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +90,8 @@ pub struct JobHandle {
 }
 
 pub struct AppState {
+    pub editor: crate::gui::edit::Editor,
+    pub target_kb: u32,
     pub reader: crate::gui::reader::Reader,
     pub preview: Option<crate::gui::reader::Reader>,
     pub images: crate::gui::images::Images,
