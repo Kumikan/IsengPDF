@@ -1,0 +1,36 @@
+[package]
+name = "IsengPDF"
+version = "0.1.0"
+edition = "2021"
+description = "Offline Native Windows PDF & Office Automation Toolkit"
+
+[dependencies]
+eframe = "0.29"
+egui = "0.29"
+lopdf = "0.34"
+pdfium-render = { version = "0.8", features = ["sync"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rfd = "0.15"
+crossbeam-channel = "0.5"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
+tempfile = "3.13"
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[build-dependencies]
+winresource = "0.1"
